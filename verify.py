@@ -17,7 +17,6 @@ def verify(data, scope):
             continue
         if scope == "replay" and rel not in (
             "core/index.csv",
-            "core/baselines.npz",
             "replay/ranks.npz",
         ):
             continue

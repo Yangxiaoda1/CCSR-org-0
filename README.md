@@ -1,6 +1,6 @@
 # CCSR-org-0
 
-V733 固定配置，支持直接加载末步权重、从冻结特征训练和按归档排名重算 Table 1、2、4。十条基线使用各自的 Top-10 排名计算指标。第三方基线推理程序和主干模型不随包分发。
+V733 固定配置，支持直接加载末步权重、从冻结特征训练和按归档排名重算 Table 1、2、4。第三方方法运行程序和主干模型不随包分发。
 
 ## 选择运行方式
 
@@ -10,7 +10,7 @@ V733 固定配置，支持直接加载末步权重、从冻结特征训练和按
 |---|---|---|
 | 加载 20 个模型并重新检索 | `core/`、`weights/ccsr/` | `python reproduce.py pretrained --gpus 0` |
 | 从冻结特征重新训练与评测 | `core/` | `python reproduce.py all --gpus 0` |
-| 从归档排名重算指标 | `core/index.csv`、`core/baselines.npz`、`replay/ranks.npz` | `python reproduce.py replay` |
+| 从归档排名重算 CCSR 指标 | `core/index.csv`、`replay/ranks.npz` | `python reproduce.py replay` |
 | 校验图像 | `core/index.csv`、`images/` | `python reproduce.py images` |
 | 校验 81 份 InST 注意力参数 | `weights/inst/` | `python reproduce.py inst` |
 
@@ -24,7 +24,7 @@ hf download "$DATASET" --repo-type dataset --include 'core/*' 'weights/ccsr/*' -
 # 重新训练
 hf download "$DATASET" --repo-type dataset --include 'core/*' --local-dir ../hf
 # 仅复核排名
-hf download "$DATASET" --repo-type dataset --include core/index.csv core/baselines.npz replay/ranks.npz --local-dir ../hf
+hf download "$DATASET" --repo-type dataset --include core/index.csv core/CCSRs.npz replay/ranks.npz --local-dir ../hf
 # 可选图像和 InST 参数
 hf download "$DATASET" --repo-type dataset --include core/index.csv 'images/*' 'weights/inst/*' --local-dir ../hf
 ```
