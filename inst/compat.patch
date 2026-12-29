@@ -1,0 +1,124 @@
+diff --git a/ldm/data/personalized.py b/ldm/data/personalized.py
+index 6194ef8..96c70a5 100644
+--- a/ldm/data/personalized.py
++++ b/ldm/data/personalized.py
+@@ -60,7 +60,7 @@ class PersonalizedBase(Dataset):
+             self._length = self.num_images * repeats
+ 
+         self.size = size
+-        self.interpolation = {"linear": PIL.Image.LINEAR,
++        self.interpolation = {"linear": PIL.Image.BILINEAR,
+                               "bilinear": PIL.Image.BILINEAR,
+                               "bicubic": PIL.Image.BICUBIC,
+                               "lanczos": PIL.Image.LANCZOS,
+diff --git a/ldm/models/diffusion/ddpm.py b/ldm/models/diffusion/ddpm.py
+index e04e4fc..80f0390 100644
+--- a/ldm/models/diffusion/ddpm.py
++++ b/ldm/models/diffusion/ddpm.py
+@@ -18,7 +18,7 @@ from contextlib import contextmanager
+ from functools import partial
+ from tqdm import tqdm
+ from torchvision.utils import make_grid
+-from pytorch_lightning.utilities.distributed import rank_zero_only
++from pytorch_lightning.utilities.rank_zero import rank_zero_only
+ 
+ from ldm.util import log_txt_as_img, exists, default, ismap, isimage, mean_flat, count_params, instantiate_from_config
+ from ldm.modules.ema import LitEma
+diff --git a/ldm/modules/embedding_manager.py b/ldm/modules/embedding_manager.py
+index 549f1c8..2b08cdf 100644
+--- a/ldm/modules/embedding_manager.py
++++ b/ldm/modules/embedding_manager.py
+@@ -60,7 +60,7 @@ class EmbeddingManager(nn.Module):
+         if hasattr(embedder, 'tokenizer'): # using Stable Diffusion's CLIP encoder
+             self.is_clip = True
+             get_token_for_string = partial(get_clip_token_for_string, embedder.tokenizer)
+-            get_embedding_for_tkn = partial(get_embedding_for_clip_token, embedder.transformer.text_model.embeddings)
++            get_embedding_for_tkn = partial(get_embedding_for_clip_token, getattr(embedder.transformer, "text_model", embedder.transformer).embeddings)
+             token_dim = 768
+         else: # using LDM's BERT encoder
+             self.is_clip = False
+diff --git a/ldm/modules/encoders/modules.py b/ldm/modules/encoders/modules.py
+index a9dff3c..e363c14 100644
+--- a/ldm/modules/encoders/modules.py
++++ b/ldm/modules/encoders/modules.py
+@@ -168,6 +168,7 @@ class FrozenCLIPEmbedder(AbstractEncoder):
+ 
+         self.processor = CLIPProcessor.from_pretrained(version)
+         self.image_encoder = CLIPModel.from_pretrained(version)
++        text_core = getattr(self.transformer, "text_model", self.transformer)
+ 
+         self.device = device
+         self.max_length = max_length
+@@ -198,7 +199,7 @@ class FrozenCLIPEmbedder(AbstractEncoder):
+                 
+                 return embeddings      
+ 
+-        self.transformer.text_model.embeddings.forward = embedding_forward.__get__(self.transformer.text_model.embeddings)
++        text_core.embeddings.forward = embedding_forward.__get__(text_core.embeddings)
+ 
+         def encoder_forward(
+             self,
+@@ -240,7 +241,7 @@ class FrozenCLIPEmbedder(AbstractEncoder):
+ 
+             return hidden_states
+ 
+-        self.transformer.text_model.encoder.forward = encoder_forward.__get__(self.transformer.text_model.encoder)
++        # Keep the installed transformers CLIPEncoder.forward for compatibility.
+ 
+ 
+         def text_encoder_forward(
+@@ -282,18 +283,21 @@ class FrozenCLIPEmbedder(AbstractEncoder):
+ 
+             last_hidden_state = self.encoder(
+                 inputs_embeds=hidden_states,
+-                attention_mask=attention_mask,
+-                causal_attention_mask=causal_attention_mask,
++                attention_mask=causal_attention_mask,
+                 output_attentions=output_attentions,
+                 output_hidden_states=output_hidden_states,
+                 return_dict=return_dict,
+             )
++            if hasattr(last_hidden_state, "last_hidden_state"):
++                last_hidden_state = last_hidden_state.last_hidden_state
++            elif isinstance(last_hidden_state, (tuple, list)):
++                last_hidden_state = last_hidden_state[0]
+ 
+             last_hidden_state = self.final_layer_norm(last_hidden_state)
+ 
+             return last_hidden_state
+ 
+-        self.transformer.text_model.forward = text_encoder_forward.__get__(self.transformer.text_model)
++        text_core.forward = text_encoder_forward.__get__(text_core)
+ 
+         def transformer_forward(
+             self,
+@@ -306,7 +310,7 @@ class FrozenCLIPEmbedder(AbstractEncoder):
+             embedding_manager = None,
+             image_embeds = None,
+         ):
+-            return self.text_model(
++            return getattr(self, "text_model", self)(
+                 input_ids=input_ids,
+                 attention_mask=attention_mask,
+                 position_ids=position_ids,
+@@ -317,7 +321,10 @@ class FrozenCLIPEmbedder(AbstractEncoder):
+                 image_embeds = image_embeds,
+             )
+ 
+-        self.transformer.forward = transformer_forward.__get__(self.transformer)
++        if hasattr(self.transformer, "text_model"):
++            self.transformer.forward = transformer_forward.__get__(self.transformer)
++        else:
++            self.transformer.forward = text_encoder_forward.__get__(self.transformer)
+ 
+ 
+     def freeze(self):
+@@ -331,7 +338,7 @@ class FrozenCLIPEmbedder(AbstractEncoder):
+             input_img = torch.rand(size=(1,3,512,512)).to(self.device)
+         
+         img = input_img[0].permute(1,2,0)
+-        img = img.cpu().numpy().astype(np.uint8)
++        img = ((img.detach().float().clamp(-1,1)+1)*127.5).round().byte().cpu().numpy()
+         image = Image.fromarray(img)
+         img = self.processor(text=["a"], images=image, return_tensors="pt", padding=True)
+         image_embeds = self.image_encoder(**img.to(self.device)).image_embeds
